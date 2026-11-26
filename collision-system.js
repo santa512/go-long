@@ -156,18 +156,29 @@ class PixelPerfectCollision {
         return false;
     }
     // Sprite mask vs a plain rectangle (used for the drawn candlesticks)
-    checkMaskVsRect(spriteId, frame, pos, rect) {
+    // `angle` (degrees) is the sprite's on-screen rotation around its centre,
+    // so the test follows the tilted sprite rather than the upright one.
+    checkMaskVsRect(spriteId, frame, pos, rect, angle = 0) {
         const masks = this.masks.get(spriteId);
-        if (!this.checkAABB(pos, rect)) return false;
-        if (!masks || !masks[frame]) return true;
+        // A rotated sprite can reach past its box; test against the box's
+        // circumscribed square first.
+        const cx = pos.x + pos.width / 2, cy = pos.y + pos.height / 2;
+        const half = Math.hypot(pos.width, pos.height) / 2;
+        const reach = angle ? { x: cx - half, y: cy - half, width: half * 2, height: half * 2 } : pos;
+        if (!this.checkAABB(reach, rect)) return false;
+        if (!masks || !masks[frame]) return this.checkAABB(pos, rect);
         const mask = masks[frame].mask;
-        const x1 = Math.max(pos.x, rect.x), y1 = Math.max(pos.y, rect.y);
-        const x2 = Math.min(pos.x + pos.width, rect.x + rect.width);
-        const y2 = Math.min(pos.y + pos.height, rect.y + rect.height);
+        const rad = -angle * Math.PI / 180, cos = Math.cos(rad), sin = Math.sin(rad);
+        const x1 = Math.max(reach.x, rect.x), y1 = Math.max(reach.y, rect.y);
+        const x2 = Math.min(reach.x + reach.width, rect.x + rect.width);
+        const y2 = Math.min(reach.y + reach.height, rect.y + rect.height);
         for (let y = Math.floor(y1); y < y2; y++) {
             for (let x = Math.floor(x1); x < x2; x++) {
-                const lx = Math.floor((x - pos.x) / pos.width * mask.width);
-                const ly = Math.floor((y - pos.y) / pos.height * mask.height);
+                // Undo the sprite's rotation to find the matching mask pixel
+                const dx = x + 0.5 - cx, dy = y + 0.5 - cy;
+                const ux = cx + dx * cos - dy * sin, uy = cy + dx * sin + dy * cos;
+                const lx = Math.floor((ux - pos.x) / pos.width * mask.width);
+                const ly = Math.floor((uy - pos.y) / pos.height * mask.height);
                 if (lx < 0 || lx >= mask.width || ly < 0 || ly >= mask.height) continue;
                 if (this.isPixelSolid(mask, lx, ly)) return true;
             }

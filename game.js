@@ -1596,7 +1596,7 @@ function checkPipeCollision(pipe) {
     const cs = window.collisionSystem;
     for (const rect of rects) {
         if (masksPrecomputed && cs && cs.checkMaskVsRect) {
-            if (cs.checkMaskVsRect('bird', bird.frame || 0, birdPos, rect)) return true;
+            if (cs.checkMaskVsRect('bird', bird.frame || 0, birdPos, rect, bird.rotation || 0)) return true;
         } else {
             // No pixel mask yet: use a forgiving box around the sprite
             const inset = { x: birdPos.x + birdPos.width * 0.2, y: birdPos.y + birdPos.height * 0.25,
