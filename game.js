@@ -66,6 +66,12 @@ let highscore = 0;
 let coins = 0;
 let candlesPassed = 0;   // candle pairs flown through (+1 each)
 let distanceM = 0;       // distance travelled, shown live and on game over
+let distancePoints = 0;  // +1 score for every 10 m flown
+const METERS_PER_POINT = 10;
+const COIN_BONUS = 5;
+// Game pacing (boss, power-ups, speed, gap) follows distance, not score,
+// so collecting coins doesn't make the game harder. ~25 m per step.
+function pace() { return distanceM / 25; }
 let frames = 0;
 let gameStartTime = 0;
 let lastDisplayedScore = -1; 
@@ -442,6 +448,7 @@ function showStartScreen() {
     coins = 0;
     candlesPassed = 0;
     distanceM = 0;
+    distancePoints = 0;
     frames = 0;
     pipes = [];
     gameCoins = [];
@@ -499,6 +506,7 @@ function showGetReady() {
     coins = 0;
     candlesPassed = 0;
     distanceM = 0;
+    distancePoints = 0;
     frames = 0;
     pipes = [];
     gameCoins = [];
@@ -590,6 +598,7 @@ function startGame() {
     coins = 0;
     candlesPassed = 0;
     distanceM = 0;
+    distancePoints = 0;
     frames = 0;
     pipes = [];
     gameCoins = [];
@@ -689,13 +698,13 @@ function gameLoop(timestamp) {
 }
 function update() {
     frames++;
-    const speedMultiplier = 1 + (Math.floor(score / 75) * 0.04); 
+    const speedMultiplier = 1 + (Math.floor(pace() / 50) * 0.04); 
     const baseSpeed = Math.min(CONFIG.pipeSpeed * speedMultiplier, CONFIG.pipeSpeed * 1.5); 
     const currentSpeed = baseSpeed * gameSpeedMultiplier; 
-    const enemySpeedMultiplier = 1 + (Math.floor(score / 75) * 0.06); 
+    const enemySpeedMultiplier = 1 + (Math.floor(pace() / 50) * 0.06); 
     const baseEnemySpeed = Math.min(CONFIG.enemySpeed * enemySpeedMultiplier, CONFIG.enemySpeed * 1.8); 
     const currentEnemySpeed = baseEnemySpeed * gameSpeedMultiplier; 
-    const spawnRateMultiplier = Math.max(0.6, 1 - (Math.floor(score / 75) * 0.04)); 
+    const spawnRateMultiplier = Math.max(0.6, 1 - (Math.floor(pace() / 50) * 0.04)); 
     const pipeSpawnInterval = Math.floor(120 * spawnRateMultiplier); 
     const coinSpawnInterval = Math.floor(140 * spawnRateMultiplier); 
     const enemySpawnInterval = Math.floor(180 * spawnRateMultiplier); 
@@ -709,19 +718,19 @@ function update() {
         gameOver();
         return;
     }
-    if (score >= lastBossScore + 30 && !bossActive) {
+    if (pace() >= lastBossScore + 20 && !bossActive) {
         startBossFight();
     }
-    if (score >= lastPowerUpScore + 45 && !bossActive) {
+    if (pace() >= lastPowerUpScore + 30 && !bossActive) {
         spawnPowerUp();
-        lastPowerUpScore = score;
+        lastPowerUpScore = pace();
     }
     const isMobile = window.innerWidth <= 600;
     const mobileSpawnMultiplier = isMobile ? 1.5 : 1.0; 
     const adjustedInterval = Math.max(pipeSpawnInterval * mobileSpawnMultiplier, 60);
     if (!bossActive && frames % Math.floor(adjustedInterval) === 0) {
         spawnPipe();
-        if (pipeSpawnCounter % 2 === 0 && score >= 15) { 
+        if (pipeSpawnCounter % 2 === 0 && pace() >= 10) { 
             const clusterChance = isMobile ? 0.6 : 0.4; 
             const shouldCluster = Math.random() > clusterChance;
             if (shouldCluster) {
@@ -745,6 +754,12 @@ function update() {
     }
     // Same pace on every device: normalise out the desktop speed boost
     distanceM += effectiveSpeed / gameSpeedMultiplier / 25;
+    const earned = Math.floor(distanceM / METERS_PER_POINT);
+    if (earned > distancePoints) {
+        score += earned - distancePoints;
+        distancePoints = earned;
+        updateBigScore();
+    }
     for (let i = pipes.length - 1; i >= 0; i--) {
         pipes[i].x -= effectiveSpeed;
         if (!pipes[i].isStatic) {
@@ -756,10 +771,6 @@ function update() {
         if (!pipes[i].passed && pipes[i].x + pipeWidth < bird.x) {
             pipes[i].passed = true;
             candlesPassed++;
-            score++;
-            updateBigScore();
-            playSound('score');
-            showPassPopup();
         }
         if (pipes[i].x + pipeWidth < 0) {
             pipes.splice(i, 1);
@@ -780,8 +791,9 @@ function update() {
         }
         if (checkCoinCollision(gameCoins[i])) {
             coins++;
-            score++; 
+            score += COIN_BONUS;
             updateBigScore();
+            showPassPopup('+' + COIN_BONUS, '#FFD45C');
             updateHUD();
             playSound('coin');
             gameCoins.splice(i, 1);
@@ -1258,7 +1270,7 @@ function spawnPipe(forceStatic = false, offsetDistance = 0) {
     // with score, never below ~2x the rocket's height.
     const baseGap = Math.round(bird.height * 2.7);
     const minGap = Math.round(bird.height * 2.05);
-    const gapReduction = Math.min(score * 0.35, baseGap - minGap);
+    const gapReduction = Math.min(pace() * 0.6, baseGap - minGap);
     const currentGap = Math.max(baseGap - gapReduction, minGap);
     const margin = Math.max(60, flyArea * 0.08);
     const minHeight = margin;
@@ -1396,7 +1408,7 @@ function drawSlowMotionIndicator() {
 }
 function startBossFight() {
     bossActive = true;
-    lastBossScore = score;
+    lastBossScore = pace();
     bossMaxHealth = 100; 
     bossHealth = bossMaxHealth;
     pipes = [];
@@ -1605,7 +1617,7 @@ function endBossFight(victory) {
                 sounds.bossDefeat.play().catch(err => {});
             } catch (e) {}
         }
-        lastBossScore = score;
+        lastBossScore = pace();
         const bossReward = 10;
         coins += bossReward;
         score += bossReward; 
@@ -1706,10 +1718,11 @@ function updateDistanceMeter() {
     el.style.display = show ? 'block' : 'none';
     if (show) el.textContent = Math.floor(distanceM) + ' M';
 }
-function showPassPopup() {
+function showPassPopup(text = '+1', color) {
     const el = document.createElement('div');
     el.className = 'pass-popup';
-    el.textContent = '+1';
+    el.textContent = text;
+    if (color) el.style.color = color;
     el.style.left = (bird.x + bird.width * 0.2) + 'px';
     el.style.top = (bird.y - bird.height * 0.7) + 'px';
     document.getElementById('flyarea').appendChild(el);
@@ -1763,14 +1776,14 @@ function setSmallScore(elementId, value) {
 function setMedal() {
     const medalEl = document.getElementById('medal');
     medalEl.innerHTML = '';
-    if (score < 15) {
+    if (score < 50) {
         medalEl.style.opacity = '0';
         return;
     }
     let medalType = 'bronze';
-    if (score >= 60) medalType = 'platinum';
-    else if (score >= 45) medalType = 'gold';
-    else if (score >= 30) medalType = 'silver';
+    if (score >= 300) medalType = 'platinum';
+    else if (score >= 200) medalType = 'gold';
+    else if (score >= 100) medalType = 'silver';
     const img = document.createElement('img');
     img.src = `assets/medals/${medalType}.png`;
     medalEl.appendChild(img);
@@ -1832,8 +1845,8 @@ async function gameOver() {
         setSmallScore('highscore', highscore);
         const breakdown = document.getElementById('scorebreakdown');
         if (breakdown) {
-            breakdown.innerHTML = `<span>CANDLES <b>${candlesPassed}</b></span><span>+</span>` +
-                `<span>COINS <b>${score - candlesPassed}</b></span><span>·</span><span><b>${Math.floor(distanceM)}</b>M</span>`;
+            breakdown.innerHTML = `<span><b>${Math.floor(distanceM)}</b>M <b>+${distancePoints}</b></span><span>·</span>` +
+                `<span>BONUS <b>+${score - distancePoints}</b></span>`;
         }
         setMedal();
         playSound('swoosh');
