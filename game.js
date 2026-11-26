@@ -133,7 +133,7 @@ const sounds = {
     jump: new Audio('assets/sounds/sfx_wing2.ogg'),
     score: new Audio('assets/sounds/sfx_point.ogg'),
     hit: new Audio('assets/sounds/sfx_hit.ogg'),
-    die: new Audio('assets/sounds/mixkit-arcade-game-explosion-2759.wav'),
+    die: new Audio('assets/sounds/sfx_die.ogg'),
     swoosh: new Audio('assets/sounds/sfx_swooshing.ogg'),
     bossShoot: new Audio('assets/sounds/Fire 5.mp3'), 
     bossHit: new Audio('assets/sounds/sfx_hit.ogg'), 
@@ -743,6 +743,7 @@ function update() {
         }
         if (pipes[i].x + pipeWidth < 0) {
             pipes.splice(i, 1);
+            continue;
         }
         if (checkPipeCollision(pipes[i])) {
             gameOver();
@@ -1632,7 +1633,7 @@ function setMedal() {
     else if (score >= 30) medalType = 'gold';
     else if (score >= 20) medalType = 'silver';
     const img = document.createElement('img');
-    img.src = `assets/medal_${medalType}.png`;
+    img.src = `assets/medals/${medalType}.png`;
     medalEl.appendChild(img);
     medalEl.style.opacity = '1';
 }
@@ -1657,13 +1658,20 @@ async function gameOver() {
         highscore = score;
         saveHighScore();
     }
-    const qualifiesForTop10 = await isTop10Score(score);
-    const savedName = getSavedPlayerName();
-    if (qualifiesForTop10 && !savedName) {
-        showNameInputModal();
-    } else if (savedName) {
-        await saveScore(savedName);
-    }
+    // Leaderboard calls run in the background so the game-over panel
+    // shows right away, even on a slow connection.
+    const finalScore = score;
+    (async () => {
+        const qualifiesForTop10 = await isTop10Score(finalScore);
+        const savedName = getSavedPlayerName();
+        if (gameState !== 'gameOver' || score !== finalScore) return;
+        if (qualifiesForTop10 && !savedName) {
+            showNameInputModal();
+        } else if (savedName) {
+            await saveScore(savedName);
+            displayLeaderboard();
+        }
+    })();
     document.getElementById('bigscore').style.display = 'none';
     setTimeout(async () => {
         const scoreboard = document.getElementById('scoreboard');
@@ -1682,8 +1690,8 @@ async function gameOver() {
         setSmallScore('currentscore', score);
         setSmallScore('highscore', highscore);
         setMedal();
-        await displayLeaderboard();
         playSound('swoosh');
+        displayLeaderboard();
     }, 500);
 }
 function getSavedPlayerName() {
@@ -1693,7 +1701,7 @@ function savePlayerName(name) {
     localStorage.setItem('golongPlayerName', name);
 }
 async function isTop10Score(playerScore) {
-    if (!supabaseClient) return true; 
+    if (!supabaseClient || playerScore <= 0) return false; 
     try {
         const { data, error } = await supabaseClient
             .from('leaderboard')
@@ -1706,7 +1714,7 @@ async function isTop10Score(playerScore) {
         return playerScore > tenthScore;
     } catch (error) {
         console.error('Error checking top 10:', error);
-        return true; 
+        return false; 
     }
 }
 async function saveScore(playerName) {
@@ -1894,17 +1902,25 @@ function hideNameInputModal() {
     const modal = document.getElementById('nameInputModal');
     modal.style.display = 'none';
 }
+let submittingName = false;
 async function handleNameSubmit() {
+    // touchend and click both fire on phones; only submit once
+    if (submittingName) return;
     const input = document.getElementById('playerNameInput');
     const playerName = input.value.trim();
     if (!playerName) {
         alert('Please enter a name!');
         return;
     }
-    savePlayerName(playerName);
-    await saveScore(playerName);
-    hideNameInputModal();
-    await displayLeaderboard();
+    submittingName = true;
+    try {
+        savePlayerName(playerName);
+        hideNameInputModal();
+        await saveScore(playerName);
+        await displayLeaderboard();
+    } finally {
+        submittingName = false;
+    }
 }
 function playSound(type) {
     if (!soundEnabled) return;

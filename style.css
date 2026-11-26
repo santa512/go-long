@@ -1033,7 +1033,7 @@ canvas {
     }
     #land {
         height: 8% !important;
-        background-image: url('assets/backgrounds/bottom7.png') !important;
+        background-image: url('assets/_unused/bottom3.gif') !important;
     }
     #flyarea {
         height: calc(var(--vh, 1vh) * 92) !important;
@@ -1094,7 +1094,7 @@ canvas {
     }
     #land {
         height: 8% !important;
-        background-image: url('assets/backgrounds/bottom7.png') !important;
+        background-image: url('assets/_unused/bottom3.gif') !important;
     }
     #flyarea {
         height: calc(var(--vh, 1vh) * 92) !important;
@@ -1106,7 +1106,7 @@ canvas {
     }
     #land {
         height: 8% !important;
-        background-image: url('assets/backgrounds/bottom7.png') !important;
+        background-image: url('assets/_unused/bottom3.gif') !important;
     }
     #flyarea {
         height: calc(var(--vh, 1vh) * 92) !important;
@@ -1217,7 +1217,7 @@ canvas {
     }
     #land {
         height: 10% !important;
-        background-image: url('assets/backgrounds/bottom7.png') !important;
+        background-image: url('assets/_unused/bottom3.gif') !important;
     }
     #flyarea {
         height: calc(var(--vh, 1vh) * 90) !important;
@@ -1237,7 +1237,7 @@ canvas {
     }
     #land {
         height: 8% !important;
-        background-image: url('assets/backgrounds/bottom7.png') !important;
+        background-image: url('assets/_unused/bottom3.gif') !important;
     }
     #flyarea {
         height: calc(var(--vh, 1vh) * 92) !important;
@@ -1371,7 +1371,7 @@ canvas {
     }
     #land {
         height: 10% !important;
-        background-image: url('assets/backgrounds/bottom7.png') !important;
+        background-image: url('assets/_unused/bottom3.gif') !important;
     }
     #flyarea {
         height: 90vh !important;
