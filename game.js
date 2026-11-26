@@ -92,6 +92,7 @@ let boss = null;
 let bossHealth = 0;
 let bossMaxHealth = 0;
 let lastBossScore = 0;
+let lastGapTop = null; // previous opening, so the next one stays reachable
 const images = {
     bird: new Image(),
     pipeUp: new Image(),
@@ -446,6 +447,7 @@ function showStartScreen() {
     boss = null;
     bossHealth = 0;
     lastBossScore = 0;
+    lastGapTop = null;
     slowMotionActive = false;
     slowMotionEndTime = 0;
     lastPowerUpScore = 0;
@@ -500,6 +502,7 @@ function showGetReady() {
     boss = null;
     bossHealth = 0;
     lastBossScore = 0;
+    lastGapTop = null;
     slowMotionActive = false;
     slowMotionEndTime = 0;
     lastPowerUpScore = 0;
@@ -588,6 +591,7 @@ function startGame() {
     boss = null;
     bossHealth = 0;
     lastBossScore = 0;
+    lastGapTop = null;
     if (htmlElements.boss && htmlElements.boss.parentNode) {
         htmlElements.boss.parentNode.removeChild(htmlElements.boss);
         htmlElements.boss = null;
@@ -709,11 +713,11 @@ function update() {
     const adjustedInterval = Math.max(pipeSpawnInterval * mobileSpawnMultiplier, 60);
     if (!bossActive && frames % Math.floor(adjustedInterval) === 0) {
         spawnPipe();
-        if (pipeSpawnCounter % 2 === 0) { 
+        if (pipeSpawnCounter % 2 === 0 && score >= 10) { 
             const clusterChance = isMobile ? 0.6 : 0.4; 
             const shouldCluster = Math.random() > clusterChance;
             if (shouldCluster) {
-                const clusterSpacing = isMobile ? 600 : 450;
+                const clusterSpacing = isMobile ? 700 : 650;
                 const clusterSize = Math.random() > 0.5 ? 1 : 2; 
                 for (let c = 0; c < clusterSize; c++) {
                     spawnPipe(true, (c + 1) * clusterSpacing);
@@ -910,8 +914,8 @@ function candleGrowth(pipe) {
 function candleGeometry(pipe) {
     const W = pipe.width || CONFIG.pipeWidth;
     const unit = Math.max(2, Math.round(W / 40));          // one "pixel" of the pixel-art
-    const bodyW = Math.round(W * 0.62 / unit) * unit;
-    const wickW = Math.max(unit * 2, Math.round(W * 0.1 / unit) * unit);
+    const bodyW = Math.round(W * 0.46 / unit) * unit;
+    const wickW = Math.max(unit * 2, Math.round(W * 0.08 / unit) * unit);
     const bodyX = Math.round(pipe.x + (W - bodyW) / 2);
     const wickX = Math.round(pipe.x + (W - wickW) / 2);
     const grow = candleGrowth(pipe);
@@ -986,7 +990,7 @@ function drawCandle(c, part, unit) {
     c.fillStyle = 'rgba(255,255,255,0.55)';
     c.fillRect(x + u * 2, edge === 'bottom' ? y + h - u * 2 : y + u, w - u * 4, u);
     // % change tag, tucked just inside the body near the gap
-    if (h > u * 22 && w > 50) {
+    if (h > u * 22 && w >= 64) {
         const fs = Math.max(8, Math.round(u * 2.5));
         c.font = `${fs}px 'Press Start 2P', monospace`;
         c.textAlign = 'center';
@@ -1234,13 +1238,23 @@ function spawnPipe(forceStatic = false, offsetDistance = 0) {
     const pipeWidth = isMobile ? CONFIG.pipeWidth * 0.75 : CONFIG.pipeWidth; 
     const coinSize = isMobile ? CONFIG.coinSize * 0.75 : CONFIG.coinSize; 
     const enemySize = isMobile ? CONFIG.enemySize * 0.75 : CONFIG.enemySize; 
-    const gapReduction = Math.min(score * 1, 60); 
-    const baseGap = isMobile ? 180 : CONFIG.pipeGap; 
-    const minGap = isMobile ? 150 : 140; 
+    // Opening is sized to the rocket: roomy at the start, tightening slowly
+    // with score, never below ~2x the rocket's height.
+    const baseGap = Math.round(bird.height * 2.7);
+    const minGap = Math.round(bird.height * 2.05);
+    const gapReduction = Math.min(score * 0.6, baseGap - minGap);
     const currentGap = Math.max(baseGap - gapReduction, minGap);
-    const minHeight = 50;
-    const maxHeight = flyArea - currentGap - 100;
-    const topHeight = Math.random() * (maxHeight - minHeight) + minHeight;
+    const margin = Math.max(60, flyArea * 0.08);
+    const minHeight = margin;
+    const maxHeight = Math.max(minHeight, flyArea - currentGap - margin);
+    let topHeight = Math.random() * (maxHeight - minHeight) + minHeight;
+    // Keep the next opening within reach of the previous one
+    const maxShift = forceStatic ? flyArea * 0.22 : flyArea * 0.35;
+    if (lastGapTop !== null) {
+        topHeight = Math.min(Math.max(topHeight, lastGapTop - maxShift), lastGapTop + maxShift);
+        topHeight = Math.min(Math.max(topHeight, minHeight), maxHeight);
+    }
+    lastGapTop = topHeight;
     const pipeGap = currentGap;
     const gapCenter = topHeight + pipeGap / 2;
     if (!forceStatic) {
@@ -1592,7 +1606,10 @@ function checkPipeCollision(pipe) {
         width: bird.width,
         height: bird.height
     };
-    const rects = candleRects(pipe);
+    // Shave a few pixels off each candle so grazing an edge doesn't count
+    const give = 4;
+    const rects = candleRects(pipe).map(r => ({ x: r.x + give, y: r.y + give,
+        width: Math.max(0, r.width - give * 2), height: Math.max(0, r.height - give * 2) }));
     const cs = window.collisionSystem;
     for (const rect of rects) {
         if (masksPrecomputed && cs && cs.checkMaskVsRect) {
