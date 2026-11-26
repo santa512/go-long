@@ -64,6 +64,8 @@ let gameState = 'splash';
 let score = 0;
 let highscore = 0;
 let coins = 0;
+let candlesPassed = 0;   // candle pairs flown through (+1 each)
+let distanceM = 0;       // distance travelled, shown live and on game over
 let frames = 0;
 let gameStartTime = 0;
 let lastDisplayedScore = -1; 
@@ -438,6 +440,8 @@ function showStartScreen() {
     score = 0;
     lastDisplayedScore = -1; 
     coins = 0;
+    candlesPassed = 0;
+    distanceM = 0;
     frames = 0;
     pipes = [];
     gameCoins = [];
@@ -493,6 +497,8 @@ function showGetReady() {
     score = 0;
     lastDisplayedScore = -1;
     coins = 0;
+    candlesPassed = 0;
+    distanceM = 0;
     frames = 0;
     pipes = [];
     gameCoins = [];
@@ -582,6 +588,8 @@ function startGame() {
     isPaused = false;
     score = 0;
     coins = 0;
+    candlesPassed = 0;
+    distanceM = 0;
     frames = 0;
     pipes = [];
     gameCoins = [];
@@ -681,13 +689,13 @@ function gameLoop(timestamp) {
 }
 function update() {
     frames++;
-    const speedMultiplier = 1 + (Math.floor(score / 50) * 0.04); 
+    const speedMultiplier = 1 + (Math.floor(score / 75) * 0.04); 
     const baseSpeed = Math.min(CONFIG.pipeSpeed * speedMultiplier, CONFIG.pipeSpeed * 1.5); 
     const currentSpeed = baseSpeed * gameSpeedMultiplier; 
-    const enemySpeedMultiplier = 1 + (Math.floor(score / 50) * 0.06); 
+    const enemySpeedMultiplier = 1 + (Math.floor(score / 75) * 0.06); 
     const baseEnemySpeed = Math.min(CONFIG.enemySpeed * enemySpeedMultiplier, CONFIG.enemySpeed * 1.8); 
     const currentEnemySpeed = baseEnemySpeed * gameSpeedMultiplier; 
-    const spawnRateMultiplier = Math.max(0.6, 1 - (Math.floor(score / 50) * 0.04)); 
+    const spawnRateMultiplier = Math.max(0.6, 1 - (Math.floor(score / 75) * 0.04)); 
     const pipeSpawnInterval = Math.floor(120 * spawnRateMultiplier); 
     const coinSpawnInterval = Math.floor(140 * spawnRateMultiplier); 
     const enemySpawnInterval = Math.floor(180 * spawnRateMultiplier); 
@@ -701,10 +709,10 @@ function update() {
         gameOver();
         return;
     }
-    if (score >= lastBossScore + 20 && !bossActive) {
+    if (score >= lastBossScore + 30 && !bossActive) {
         startBossFight();
     }
-    if (score >= lastPowerUpScore + 30 && !bossActive) {
+    if (score >= lastPowerUpScore + 45 && !bossActive) {
         spawnPowerUp();
         lastPowerUpScore = score;
     }
@@ -713,7 +721,7 @@ function update() {
     const adjustedInterval = Math.max(pipeSpawnInterval * mobileSpawnMultiplier, 60);
     if (!bossActive && frames % Math.floor(adjustedInterval) === 0) {
         spawnPipe();
-        if (pipeSpawnCounter % 2 === 0 && score >= 10) { 
+        if (pipeSpawnCounter % 2 === 0 && score >= 15) { 
             const clusterChance = isMobile ? 0.6 : 0.4; 
             const shouldCluster = Math.random() > clusterChance;
             if (shouldCluster) {
@@ -735,6 +743,8 @@ function update() {
     if (bossActive && boss) {
         updateBoss(effectiveSpeed);
     }
+    // Same pace on every device: normalise out the desktop speed boost
+    distanceM += effectiveSpeed / gameSpeedMultiplier / 25;
     for (let i = pipes.length - 1; i >= 0; i--) {
         pipes[i].x -= effectiveSpeed;
         if (!pipes[i].isStatic) {
@@ -745,6 +755,11 @@ function update() {
         const pipeWidth = pipes[i].width || CONFIG.pipeWidth;
         if (!pipes[i].passed && pipes[i].x + pipeWidth < bird.x) {
             pipes[i].passed = true;
+            candlesPassed++;
+            score++;
+            updateBigScore();
+            playSound('score');
+            showPassPopup();
         }
         if (pipes[i].x + pipeWidth < 0) {
             pipes.splice(i, 1);
@@ -814,6 +829,7 @@ function draw() {
     }
     drawSlowMotionIndicator();
     drawBirdAsHTML();
+    updateDistanceMeter();
 }
 let htmlElements = {
     bird: null,
@@ -1242,7 +1258,7 @@ function spawnPipe(forceStatic = false, offsetDistance = 0) {
     // with score, never below ~2x the rocket's height.
     const baseGap = Math.round(bird.height * 2.7);
     const minGap = Math.round(bird.height * 2.05);
-    const gapReduction = Math.min(score * 0.6, baseGap - minGap);
+    const gapReduction = Math.min(score * 0.35, baseGap - minGap);
     const currentGap = Math.max(baseGap - gapReduction, minGap);
     const margin = Math.max(60, flyArea * 0.08);
     const minHeight = margin;
@@ -1679,6 +1695,26 @@ function checkEnemyCollision(enemy) {
         return distance < bird.height / 2 + CONFIG.enemySize / 2;
     }
 }
+function updateDistanceMeter() {
+    let el = document.getElementById('distancemeter');
+    if (!el) {
+        el = document.createElement('div');
+        el.id = 'distancemeter';
+        document.getElementById('flyarea').appendChild(el);
+    }
+    const show = gameState === 'playing' || gameState === 'paused';
+    el.style.display = show ? 'block' : 'none';
+    if (show) el.textContent = Math.floor(distanceM) + ' M';
+}
+function showPassPopup() {
+    const el = document.createElement('div');
+    el.className = 'pass-popup';
+    el.textContent = '+1';
+    el.style.left = (bird.x + bird.width * 0.2) + 'px';
+    el.style.top = (bird.y - bird.height * 0.7) + 'px';
+    document.getElementById('flyarea').appendChild(el);
+    setTimeout(() => el.remove(), 700);
+}
 function updateBigScore() {
     if (score === lastDisplayedScore) return;
     lastDisplayedScore = score;
@@ -1727,14 +1763,14 @@ function setSmallScore(elementId, value) {
 function setMedal() {
     const medalEl = document.getElementById('medal');
     medalEl.innerHTML = '';
-    if (score < 10) {
+    if (score < 15) {
         medalEl.style.opacity = '0';
         return;
     }
     let medalType = 'bronze';
-    if (score >= 40) medalType = 'platinum';
-    else if (score >= 30) medalType = 'gold';
-    else if (score >= 20) medalType = 'silver';
+    if (score >= 60) medalType = 'platinum';
+    else if (score >= 45) medalType = 'gold';
+    else if (score >= 30) medalType = 'silver';
     const img = document.createElement('img');
     img.src = `assets/medals/${medalType}.png`;
     medalEl.appendChild(img);
@@ -1776,6 +1812,8 @@ async function gameOver() {
         }
     })();
     document.getElementById('bigscore').style.display = 'none';
+    const meter = document.getElementById('distancemeter');
+    if (meter) meter.style.display = 'none';
     setTimeout(async () => {
         const scoreboard = document.getElementById('scoreboard');
         scoreboard.style.display = 'block';
@@ -1792,6 +1830,11 @@ async function gameOver() {
         document.getElementById('leaderboard-container').style.display = 'block';
         setSmallScore('currentscore', score);
         setSmallScore('highscore', highscore);
+        const breakdown = document.getElementById('scorebreakdown');
+        if (breakdown) {
+            breakdown.innerHTML = `<span>CANDLES <b>${candlesPassed}</b></span><span>+</span>` +
+                `<span>COINS <b>${score - candlesPassed}</b></span><span>·</span><span><b>${Math.floor(distanceM)}</b>M</span>`;
+        }
         setMedal();
         playSound('swoosh');
         displayLeaderboard();

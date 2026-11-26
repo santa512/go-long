@@ -1727,3 +1727,50 @@ canvas {
         font-size: 11px;
     }
 }
+
+/* Combined score: live distance meter, +1 on each candle passed, breakdown */
+#distancemeter {
+    position: absolute;
+    top: calc(6vh + 52px);
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 100;
+    font-family: 'Press Start 2P', monospace;
+    font-size: 11px;
+    color: #9FE8FF;
+    letter-spacing: 1px;
+    text-shadow: 2px 2px 0 rgba(0, 0, 0, 0.7);
+    pointer-events: none;
+    white-space: nowrap;
+}
+.pass-popup {
+    position: absolute;
+    z-index: 120;
+    font-family: 'Press Start 2P', monospace;
+    font-size: 16px;
+    color: #7DF2D2;
+    text-shadow: 2px 2px 0 rgba(0, 0, 0, 0.8);
+    pointer-events: none;
+    animation: passPopup 0.7s ease-out forwards;
+}
+@keyframes passPopup {
+    0% { opacity: 0; transform: translateY(6px) scale(0.8); }
+    20% { opacity: 1; transform: translateY(0) scale(1.1); }
+    100% { opacity: 0; transform: translateY(-26px) scale(1); }
+}
+#scorebreakdown {
+    display: flex;
+    justify-content: center;
+    flex-wrap: wrap;
+    gap: 6px 8px;
+    margin: -8px 0 14px;
+    font-family: 'Press Start 2P', monospace;
+    font-size: 8px;
+    color: #46DDB1;
+    letter-spacing: 1px;
+    text-shadow: 2px 2px 0 rgba(0, 0, 0, 0.5);
+}
+#scorebreakdown b {
+    color: #FFFFFF;
+    font-weight: normal;
+}
