@@ -160,7 +160,7 @@ const isDesktop = window.innerWidth > 1024;
 const gameSpeedMultiplier = isDesktop ? 2.0 : 1.0;
 const targetFPS = isDesktop ? 70 : 60;
 function loadImages() {
-    const CANDLESTICK_FRAME_COUNT = 20;
+    const CANDLESTICK_FRAME_COUNT = 0; // candles are drawn in code (see drawCandle)
     let loadedCount = 0;
     const totalImages = 2 + bossOrder.length + (CANDLESTICK_FRAME_COUNT * 2);
     const onImageLoad = () => {
@@ -554,6 +554,7 @@ function cleanupHTMLElements() {
         if (elem && elem.parentNode) elem.parentNode.removeChild(elem);
     });
     htmlElements.pipes = [];
+    if (candleCtx && candleLayer) candleCtx.clearRect(0, 0, candleLayer.width, candleLayer.height);
     htmlElements.coins.forEach(elem => {
         if (elem && elem.parentNode) elem.parentNode.removeChild(elem);
     });
@@ -865,58 +866,146 @@ function drawBirdAsHTML() {
     htmlElements.bird.style.top = (bird.y - bird.height/2) + 'px';
     htmlElements.bird.style.transform = `rotate(${bird.rotation}deg)`;
 }
-function drawPipesAsHTML() {
+// ---- Candlestick obstacles -------------------------------------------------
+// Drawn on their own high-DPI canvas so they stay crisp at any size. The
+// hitbox (candleRects) is built from the exact same geometry that's drawn.
+const CANDLE_COLORS = {
+    up:   { base: '#19C29A', light: '#7DF2D2', dark: '#0B7A62', glow: 'rgba(60, 240, 190, ' },
+    down: { base: '#F2425A', light: '#FF95A3', dark: '#A3233A', glow: 'rgba(255, 90, 110, ' }
+};
+const CANDLE_OUTLINE = '#120E2E';
+let candleLayer = null, candleCtx = null, candleDpr = 1;
+function getCandleLayer() {
     const flyarea = document.getElementById('flyarea');
-    while (htmlElements.pipes.length > pipes.length * 2) {
-        const elem = htmlElements.pipes.pop();
-        if (elem && elem.parentNode) elem.parentNode.removeChild(elem);
+    if (!candleLayer) {
+        candleLayer = document.createElement('canvas');
+        candleLayer.id = 'candleCanvas';
+        Object.assign(candleLayer.style, {
+            position: 'absolute', top: '0', left: '0', width: '100%', height: '100%',
+            pointerEvents: 'none', zIndex: '10'
+        });
+        flyarea.appendChild(candleLayer);
+        candleCtx = candleLayer.getContext('2d');
     }
-    pipes.forEach((pipe, i) => {
-        const frameNum = String(pipe.frame || 0).padStart(2, '0');
-        let topPipeIndex = i * 2;
-        if (!htmlElements.pipes[topPipeIndex]) {
-            htmlElements.pipes[topPipeIndex] = document.createElement('img');
-            htmlElements.pipes[topPipeIndex].style.position = 'absolute';
-            htmlElements.pipes[topPipeIndex].style.pointerEvents = 'none';
-            htmlElements.pipes[topPipeIndex].style.zIndex = '10';
-            htmlElements.pipes[topPipeIndex].style.objectFit = 'fill';
-            htmlElements.pipes[topPipeIndex].style.imageRendering = 'pixelated';
-            htmlElements.pipes[topPipeIndex].setAttribute('data-frame', '-1'); 
-            flyarea.appendChild(htmlElements.pipes[topPipeIndex]);
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const w = flyarea.offsetWidth, h = flyarea.offsetHeight;
+    if (candleLayer.width !== Math.round(w * dpr) || candleLayer.height !== Math.round(h * dpr)) {
+        candleLayer.width = Math.round(w * dpr);
+        candleLayer.height = Math.round(h * dpr);
+        candleDpr = dpr;
+    }
+    candleCtx.setTransform(candleDpr, 0, 0, candleDpr, 0, 0);
+    candleCtx.imageSmoothingEnabled = false;
+    return candleCtx;
+}
+// Animated candles "form" while they're still off to the right: the body
+// grows away from the gap, so the edge you fly past is fixed from the start.
+function candleGrowth(pipe) {
+    if (pipe.isStatic) return 1;
+    const startX = canvas.width, endX = canvas.width * 0.62;
+    const t = (startX - pipe.x) / (startX - endX);
+    const c = Math.max(0, Math.min(1, t));
+    return 0.3 + 0.7 * (1 - Math.pow(1 - c, 3));
+}
+function candleGeometry(pipe) {
+    const W = pipe.width || CONFIG.pipeWidth;
+    const unit = Math.max(2, Math.round(W / 40));          // one "pixel" of the pixel-art
+    const bodyW = Math.round(W * 0.62 / unit) * unit;
+    const wickW = Math.max(unit * 2, Math.round(W * 0.1 / unit) * unit);
+    const bodyX = Math.round(pipe.x + (W - bodyW) / 2);
+    const wickX = Math.round(pipe.x + (W - wickW) / 2);
+    const grow = candleGrowth(pipe);
+    const gap = pipe.gap || CONFIG.pipeGap;
+    const topEdge = Math.round(pipe.topHeight);             // bottom edge of the top candle
+    const bottomEdge = Math.round(pipe.topHeight + gap);    // top edge of the bottom candle
+    const minBody = unit * 10;
+    const topBodyH = Math.min(topEdge, Math.max(minBody, Math.round(topEdge * (pipe.topBody || 0.6) * grow)));
+    const botSpan = flyArea - bottomEdge;
+    const botBodyH = Math.min(botSpan, Math.max(minBody, Math.round(botSpan * (pipe.bottomBody || 0.6) * grow)));
+    return {
+        unit, W,
+        top: {
+            body: { x: bodyX, y: topEdge - topBodyH, width: bodyW, height: topBodyH },
+            wick: { x: wickX, y: 0, width: wickW, height: Math.max(0, topEdge - topBodyH) },
+            edge: 'bottom', colors: CANDLE_COLORS.down, label: '-' + (pipe.topPct || '2.4') + '%'
+        },
+        bottom: {
+            body: { x: bodyX, y: bottomEdge, width: bodyW, height: botBodyH },
+            wick: { x: wickX, y: bottomEdge + botBodyH, width: wickW, height: Math.max(0, botSpan - botBodyH) },
+            edge: 'top', colors: CANDLE_COLORS.up, label: '+' + (pipe.bottomPct || '3.1') + '%'
         }
-        const pipeWidth = pipe.width || CONFIG.pipeWidth;
-        const lastFrame = htmlElements.pipes[topPipeIndex].getAttribute('data-frame');
-        if (lastFrame !== frameNum) {
-            htmlElements.pipes[topPipeIndex].src = `assets/candlesticks/top/frame_${frameNum}_delay-0.1s.gif`;
-            htmlElements.pipes[topPipeIndex].setAttribute('data-frame', frameNum);
-        }
-        htmlElements.pipes[topPipeIndex].style.width = pipeWidth + 'px';
-        htmlElements.pipes[topPipeIndex].style.height = pipe.topHeight + 'px';
-        htmlElements.pipes[topPipeIndex].style.left = pipe.x + 'px';
-        htmlElements.pipes[topPipeIndex].style.top = '0px';
-        let bottomPipeIndex = i * 2 + 1;
-        if (!htmlElements.pipes[bottomPipeIndex]) {
-            htmlElements.pipes[bottomPipeIndex] = document.createElement('img');
-            htmlElements.pipes[bottomPipeIndex].style.position = 'absolute';
-            htmlElements.pipes[bottomPipeIndex].style.pointerEvents = 'none';
-            htmlElements.pipes[bottomPipeIndex].style.zIndex = '10';
-            htmlElements.pipes[bottomPipeIndex].style.objectFit = 'fill';
-            htmlElements.pipes[bottomPipeIndex].style.imageRendering = 'pixelated';
-            htmlElements.pipes[bottomPipeIndex].setAttribute('data-frame', '-1'); 
-            flyarea.appendChild(htmlElements.pipes[bottomPipeIndex]);
-        }
-        const lastBottomFrame = htmlElements.pipes[bottomPipeIndex].getAttribute('data-frame');
-        if (lastBottomFrame !== frameNum) {
-            htmlElements.pipes[bottomPipeIndex].src = `assets/candlesticks/bottom/frame_${frameNum}_delay-0.1s.gif`;
-            htmlElements.pipes[bottomPipeIndex].setAttribute('data-frame', frameNum);
-        }
-        const pipeGap = pipe.gap || CONFIG.pipeGap; 
-        const bottomPipeStart = pipe.topHeight + pipeGap;
-        const bottomPipeHeight = flyArea - bottomPipeStart;
-        htmlElements.pipes[bottomPipeIndex].style.width = pipeWidth + 'px';
-        htmlElements.pipes[bottomPipeIndex].style.height = bottomPipeHeight + 'px';
-        htmlElements.pipes[bottomPipeIndex].style.left = pipe.x + 'px';
-        htmlElements.pipes[bottomPipeIndex].style.top = bottomPipeStart + 'px';
+    };
+}
+function candleRects(pipe) {
+    const g = candleGeometry(pipe);
+    return [g.top.body, g.top.wick, g.bottom.body, g.bottom.wick].filter(r => r.height > 0);
+}
+function drawCandle(c, part, unit) {
+    const { body, wick, colors, edge, label } = part;
+    const u = unit;
+    // Wick: outlined thin bar running to the screen edge / ground
+    if (wick.height > 0) {
+        c.fillStyle = CANDLE_OUTLINE;
+        c.fillRect(wick.x - u, wick.y, wick.width + u * 2, wick.height);
+        c.fillStyle = colors.dark;
+        c.fillRect(wick.x, wick.y, wick.width, wick.height);
+        c.fillStyle = colors.base;
+        c.fillRect(wick.x, wick.y, Math.max(u, wick.width / 2), wick.height);
+    }
+    if (body.height <= 0) return;
+    const { x, y, width: w, height: h } = body;
+    // Outline with clipped pixel corners
+    c.fillStyle = CANDLE_OUTLINE;
+    c.fillRect(x + u, y, w - u * 2, h);
+    c.fillRect(x, y + u, w, h - u * 2);
+    // Body fill + shading
+    const ix = x + u, iy = y + u, iw = w - u * 2, ih = h - u * 2;
+    if (iw <= 0 || ih <= 0) return;
+    c.fillStyle = colors.base;
+    c.fillRect(ix, iy, iw, ih);
+    const hl = Math.max(u, Math.round(iw * 0.1 / u) * u);
+    const sh = Math.max(u, Math.round(iw * 0.16 / u) * u);
+    c.fillStyle = colors.light;
+    c.fillRect(ix + u, iy + u, hl, ih - u * 2);
+    c.fillStyle = colors.dark;
+    c.fillRect(ix + iw - sh, iy, sh, ih);
+    // Faint chart ticks for texture
+    c.fillStyle = 'rgba(18, 14, 46, 0.1)';
+    for (let ty = iy + u * 8; ty < iy + ih - u * 4; ty += u * 9) {
+        c.fillRect(ix + hl + u * 2, ty, iw - hl - sh - u * 3, u);
+    }
+    // Glowing cap on the side facing the gap, gently pulsing
+    const pulse = 0.55 + 0.25 * Math.sin(frames / 9 + x / 90);
+    const capY = edge === 'bottom' ? y + h - u * 3 : y;
+    c.save();
+    c.shadowColor = colors.glow + pulse + ')';
+    c.shadowBlur = u * 6;
+    c.fillStyle = colors.light;
+    c.fillRect(x + u, capY, w - u * 2, u * 3);
+    c.restore();
+    c.fillStyle = 'rgba(255,255,255,0.55)';
+    c.fillRect(x + u * 2, edge === 'bottom' ? y + h - u * 2 : y + u, w - u * 4, u);
+    // % change tag, tucked just inside the body near the gap
+    if (h > u * 22 && w > 50) {
+        const fs = Math.max(8, Math.round(u * 2.5));
+        c.font = `${fs}px 'Press Start 2P', monospace`;
+        c.textAlign = 'center';
+        c.textBaseline = 'middle';
+        const ty = edge === 'bottom' ? y + h - u * 9 : y + u * 9;
+        c.fillStyle = 'rgba(18, 14, 46, 0.55)';
+        c.fillText(label, x + w / 2 + u / 2, ty + u / 2);
+        c.fillStyle = '#FFFFFF';
+        c.fillText(label, x + w / 2, ty);
+    }
+}
+function drawPipesAsHTML() {
+    const c = getCandleLayer();
+    c.clearRect(0, 0, candleLayer.width / candleDpr, candleLayer.height / candleDpr);
+    pipes.forEach(pipe => {
+        if (pipe.x > canvas.width + 20 || pipe.x + (pipe.width || CONFIG.pipeWidth) < -20) return;
+        const g = candleGeometry(pipe);
+        drawCandle(c, g.top, g.unit);
+        drawCandle(c, g.bottom, g.unit);
     });
 }
 function drawCoinsAsHTML() {
@@ -1168,7 +1257,13 @@ function spawnPipe(forceStatic = false, offsetDistance = 0) {
         gap: currentGap,
         width: pipeWidth, 
         isStatic: isStatic, 
-        staticFrame: staticFrame 
+        staticFrame: staticFrame,
+        // Candle look: how much of each column is solid body vs thin wick,
+        // and the % change printed on it. The gap-facing edge never moves.
+        topBody: 0.45 + Math.random() * 0.4,
+        bottomBody: 0.45 + Math.random() * 0.4,
+        topPct: (Math.random() * 9 + 0.5).toFixed(1),
+        bottomPct: (Math.random() * 9 + 0.5).toFixed(1)
     });
     if (Math.random() > 0.05) {
         gameCoins.push({
@@ -1491,35 +1586,26 @@ function endBossFight(victory) {
     }
 }
 function checkPipeCollision(pipe) {
-    if (!masksPrecomputed || !window.collisionSystem) {
-        return false;
-    }
-    const pipeFrame = Math.min(pipe.frame || 0, 19);
-        const birdFrame = bird.frame || 0;
-        const birdPos = {
-            x: bird.x - bird.width / 2,
-            y: bird.y - bird.height / 2,
-            width: bird.width,
-            height: bird.height
-        };
-        const topPipePos = {
-            x: pipe.x,
-            y: 0,
-            width: CONFIG.pipeWidth,
-            height: pipe.topHeight
-        };
-    if (window.collisionSystem.checkPixelCollision('bird', birdFrame, birdPos, 'pipeDown', pipeFrame, topPipePos)) {
-            return true;
+    const birdPos = {
+        x: bird.x - bird.width / 2,
+        y: bird.y - bird.height / 2,
+        width: bird.width,
+        height: bird.height
+    };
+    const rects = candleRects(pipe);
+    const cs = window.collisionSystem;
+    for (const rect of rects) {
+        if (masksPrecomputed && cs && cs.checkMaskVsRect) {
+            if (cs.checkMaskVsRect('bird', bird.frame || 0, birdPos, rect)) return true;
+        } else {
+            // No pixel mask yet: use a forgiving box around the sprite
+            const inset = { x: birdPos.x + birdPos.width * 0.2, y: birdPos.y + birdPos.height * 0.25,
+                            width: birdPos.width * 0.6, height: birdPos.height * 0.5 };
+            if (cs ? cs.checkAABB(inset, rect) : (inset.x < rect.x + rect.width && inset.x + inset.width > rect.x &&
+                inset.y < rect.y + rect.height && inset.y + inset.height > rect.y)) return true;
         }
-    const pipeGap = pipe.gap || CONFIG.pipeGap; 
-    const bottomPipeStart = pipe.topHeight + pipeGap;
-        const bottomPipePos = {
-            x: pipe.x,
-            y: bottomPipeStart,
-            width: CONFIG.pipeWidth,
-            height: flyArea - bottomPipeStart
-        };
-    return window.collisionSystem.checkPixelCollision('bird', birdFrame, birdPos, 'pipeUp', pipeFrame, bottomPipePos);
+    }
+    return false;
 }
 function checkCoinCollision(coin) {
     if (pixelPerfectCollision && masksPrecomputed && window.collisionSystem) {

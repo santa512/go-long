@@ -155,6 +155,25 @@ class PixelPerfectCollision {
         }
         return false;
     }
+    // Sprite mask vs a plain rectangle (used for the drawn candlesticks)
+    checkMaskVsRect(spriteId, frame, pos, rect) {
+        const masks = this.masks.get(spriteId);
+        if (!this.checkAABB(pos, rect)) return false;
+        if (!masks || !masks[frame]) return true;
+        const mask = masks[frame].mask;
+        const x1 = Math.max(pos.x, rect.x), y1 = Math.max(pos.y, rect.y);
+        const x2 = Math.min(pos.x + pos.width, rect.x + rect.width);
+        const y2 = Math.min(pos.y + pos.height, rect.y + rect.height);
+        for (let y = Math.floor(y1); y < y2; y++) {
+            for (let x = Math.floor(x1); x < x2; x++) {
+                const lx = Math.floor((x - pos.x) / pos.width * mask.width);
+                const ly = Math.floor((y - pos.y) / pos.height * mask.height);
+                if (lx < 0 || lx >= mask.width || ly < 0 || ly >= mask.height) continue;
+                if (this.isPixelSolid(mask, lx, ly)) return true;
+            }
+        }
+        return false;
+    }
     isPixelSolid(mask, x, y) {
         const wordIndex = y * mask.wordsPerRow + Math.floor(x / 32);
         const bitIndex = x % 32;
